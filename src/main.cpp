@@ -6,6 +6,7 @@
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 #include <DHT.h>
+#include "hooks/actor.h"
 
 #include "functions/read_color.h"
 #include "hooks/sensor.h"
@@ -15,6 +16,8 @@
 #define mq2_pin 34
 #define dht_pin 4
 #define fire_sensor_pin 15
+#define alert_pin 2
+#define error_led_pin 16
 
 #define dht_type DHT11
 
@@ -32,9 +35,26 @@ LiquidCrystal_I2C lcd(0x27, 16, 2);
 
 Sensor mq2_sensor;
 Sensor fire_sensor;
+Actor alert_output;
+Actor error_led;
 
 unsigned long tempo_servo = 0;
 bool servo_aberto = false;
+
+void verificarAlerta(int fogo)
+{
+  if (fogo == 1)
+  {
+    alert_output.high();
+    delay(100);
+    alert_output.low();
+    delay(100);
+  }
+  else
+  {
+    alert_output.low();
+  }
+}
 
 void setup()
 {
@@ -49,6 +69,8 @@ void setup()
   servo.attach(servo_pin);
   mq2_sensor.begin(mq2_pin);
   fire_sensor.begin(fire_sensor_pin);
+  alert_output.begin(alert_pin);
+  error_led.begin(error_led_pin);
 
   SPI.begin(CUSTOM_SCK, CUSTOM_MISO, CUSTOM_MOSI, SS_PIN);
   rfid.PCD_Init();
@@ -58,23 +80,66 @@ void setup()
 void loop()
 {
   const int air_quality = mq2_sensor.analog();
-  const int fire = fire_sensor.digital();
+  const int fire = (1 - fire_sensor.digital());
   const int temperature = (int)(round(dht.readTemperature()));
   const int humidity = (int)(round(dht.readHumidity()));
-  
 
-  bool cartao_valido = read_card(rfid);
+  verificarAlerta(fire);
 
-  if (cartao_valido)
+  if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial())
   {
-    servo.write(90);
-    servo_aberto = true;
-    tempo_servo = millis();
+    bool cartao_valido = read_card(rfid);
+
+    if (cartao_valido)
+    {
+      Serial.println("[RFID] Cartao valido detectado. Acesso permitido.");
+      alert_output.high();
+      delay(100);
+      alert_output.low();
+      delay(100);
+      alert_output.high();
+      delay(100);
+      alert_output.low();
+
+      servo.write(90);
+      servo_aberto = true;
+      tempo_servo = millis();
+      delay(1500);
+    }
+    else
+    {
+      Serial.println("[RFID][AVISO] Tentativa de acesso com cartao nao registado!");
+
+      lcd.clear();
+      lcd.setCursor(0, 0);
+      lcd.print("Acesso Negado!");
+      lcd.setCursor(0, 1);
+      lcd.print("Tag nao regist.");
+
+      error_led.high();
+      delay(200);
+      error_led.low();
+      delay(200);
+      error_led.high();
+      delay(200);
+      error_led.low();
+      delay(1000);
+    }
+
+    rfid.PICC_HaltA();
+    rfid.PCD_StopCrypto1();
   }
 
   if (servo_aberto && (millis() - tempo_servo >= 3000))
   {
     servo.write(0);
+    alert_output.high();
+    delay(200);
+    alert_output.low();
+    delay(200);
+    alert_output.high();
+    delay(200);
+    alert_output.low();
     servo_aberto = false;
   }
 
@@ -83,7 +148,11 @@ void loop()
   lcd.printf("T:%iC U:%i%% A:%i", temperature, humidity, air_quality);
 
   lcd.setCursor(0, 1);
-  if (servo_aberto)
+  if (fire == 1)
+  {
+    lcd.print("!FOGO DETECTADO!");
+  }
+  else if (servo_aberto)
   {
     lcd.print("Acess: permitido");
   }

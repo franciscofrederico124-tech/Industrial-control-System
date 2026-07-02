@@ -9,16 +9,6 @@ extern LiquidCrystal_I2C lcd;
 
 bool read_card(MFRC522 &leitorRfid)
 {
-    if (!leitorRfid.PICC_IsNewCardPresent())
-    {
-        return false;
-    }
-
-    if (!leitorRfid.PICC_ReadCardSerial())
-    {
-        return false;
-    }
-
     String rfid_id = "";
 
     for (byte i = 0; i < leitorRfid.uid.size; i++)
@@ -54,8 +44,6 @@ bool read_card(MFRC522 &leitorRfid)
             break;
         }
     }
-
-    leitorRfid.PICC_HaltA();
 
     return permition;
 }

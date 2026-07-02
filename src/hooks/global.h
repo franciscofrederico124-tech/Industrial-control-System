@@ -2,5 +2,5 @@
 #include <Arduino.h>
 
 const String UID[] = {
-    "1e ca 51 07",
+    "1E CA 51 07"
 };
